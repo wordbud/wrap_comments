@@ -1,0 +1,15 @@
+name: wrap_comments
+description: Command-line tool to wrap Dart comments to a max width.
+version: 0.1.0
+environment:
+  sdk: '>=3.7.0 <4.0.0'
+
+# dependencies:
+  # No extra deps needed, but you can add args if you want nicer flags
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.24.0
+
+executables:
+  wrap_comments: wrap_comments
