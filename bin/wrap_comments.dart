@@ -25,6 +25,7 @@ void main(List<String> args) {
   }
 
   var processedFiles = 0;
+  var changedFiles = 0;
   for (final entity in rootDir.listSync(recursive: true, followLinks: false)) {
     if (entity is! File) continue;
     if (!entity.path.endsWith('.dart')) continue;
@@ -33,14 +34,19 @@ void main(List<String> args) {
     final parts = entity.uri.pathSegments;
     if (parts.any(skipDirs.contains)) continue;
 
-    _processFile(entity, maxWidth);
+    if (_processFile(entity, maxWidth)) {
+      changedFiles++;
+    }
     processedFiles++;
   }
 
-  stdout.writeln('Done. Processed $processedFiles Dart file(s).');
+  stdout.writeln(
+    'Done. Processed $processedFiles Dart file(s); changed $changedFiles.',
+  );
 }
 
-void _processFile(File file, int maxWidth) {
+/// Returns true if the file was changed, false if not.
+bool _processFile(File file, int maxWidth) {
   final original = file.readAsLinesSync();
   final result = <String>[];
 
@@ -115,7 +121,9 @@ void _processFile(File file, int maxWidth) {
 
   if (!_listsEqual(original, result)) {
     file.writeAsStringSync('${result.join('\n')}\n');
+    return true;
   }
+  return false;
 }
 
 /// Wraps full-line // / /// comments, but:
@@ -153,7 +161,7 @@ List<String> _wrapLineCommentBlock(
       content = content.substring(1);
     }
 
-    // Blank or whitespace-only: keep as-is (it's already too short in practice).
+    // Blank or whitespace-only: keep as-is
     if (content.trim().isEmpty) {
       result.add(raw);
       continue;
@@ -252,9 +260,7 @@ List<String> _wrapBlockComment(
     }
 
     // Wrap this single line's content independently.
-    result.addAll(
-      _wrapText(content.trim(), innerPrefix, innerWidth),
-    );
+    result.addAll(_wrapText(content.trim(), innerPrefix, innerWidth));
   }
 
   // Closing line
