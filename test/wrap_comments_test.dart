@@ -1,8 +1,9 @@
-import 'package:wrap_comments/wrap_comments.dart';
+import 'package:wrap_comments/src/wrap_comments_entrypoint.dart';
 import 'package:test/test.dart';
 
+//TODO: Add tests
 void main() {
-  test('calculate', () {
-    expect(calculate(), 42);
+  test('entrypoint', () {
+    entrypoint([]);
   });
 }
