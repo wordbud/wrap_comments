@@ -4,7 +4,9 @@ import 'dart:io';
 // CONSTANTS
 
 const defaultMaxWidth = 80;
-const skipDirs = {'.git', '.dart_tool', 'build'};
+// `.claude` holds agent worktrees: whole checkouts of the same repo that other
+// agents are editing, which a run from the main checkout must leave alone.
+const skipDirs = {'.git', '.dart_tool', '.claude', 'build'};
 
 //----------------------------
 // PUBLIC METHODS
