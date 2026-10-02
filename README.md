@@ -48,11 +48,29 @@ wrap_comments lib/ --max-width=100
 ## Behavior
 
 - Processes all `.dart` files recursively under the specified directory
-- Wraps both line comments (`//`, `///`) and block comments (`/*`, `/**`)
+- Wraps full-line comments: line comments (`//`, `///`) and block comments (`/*`, `/**`); a comment after code on the same line is left as is
 - Preserves indentation and comment markers
-- Skips directories: `.git`, `.dart_tool`, `build`
+- Never enters these directories below the root: `.git`, `.dart_tool`, `build`, plus any listed in `wrap_comments.yaml`
+- Leaves files untouched whose first line starts with a prefix listed in `wrap_comments.yaml`
 - Only modifies files that have comments exceeding the max width
-- Leaves lines that are already within the width limit unchanged
+- Leaves line comments within the width unchanged; a block comment with any over-long line is reflowed whole
+
+## Configuration
+
+An optional `wrap_comments.yaml`, in the directory being processed or, failing
+that, the nearest ancestor directory that has one, adds to what a run leaves
+alone:
+
+```yaml
+# Directory names never entered, besides .git, .dart_tool and build.
+exclude_dirs:
+  - .cache
+
+# A file whose first line starts with any of these is left untouched, such as
+# a code generator's header.
+skip_files_starting_with:
+  - '// GENERATED FILE - DO NOT EDIT'
+```
 
 ## Output
 
