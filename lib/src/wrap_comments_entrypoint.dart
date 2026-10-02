@@ -1,12 +1,90 @@
 import 'dart:io';
 
+import 'package:yaml/yaml.dart';
+
 //----------------------------
 // CONSTANTS
 
 const defaultMaxWidth = 80;
-// `.claude` holds agent worktrees: whole checkouts of the same repo that other
-// agents are editing, which a run from the main checkout must leave alone.
-const skipDirs = {'.git', '.dart_tool', '.claude', 'build'};
+
+// Directory names never entered below the root. `exclude_dirs` in the
+// configuration can add to these, never remove them.
+const defaultSkipDirs = {'.git', '.dart_tool', 'build'};
+
+// The optional configuration file, read from the root directory or the nearest
+// ancestor that has one.
+const configFileName = 'wrap_comments.yaml';
+
+//----------------------------
+// CONFIGURATION
+
+/// What a run leaves alone, from [configFileName]:
+///
+/// ```yaml
+/// # Directory names never entered below the root, besides .git, .dart_tool
+/// # and build.
+/// exclude_dirs:
+///   - .cache
+/// # A file whose first line starts with any of these is left untouched.
+/// skip_files_starting_with:
+///   - '// GENERATED FILE - DO NOT EDIT'
+/// ```
+class WrapConfig {
+  const WrapConfig({
+    this.skipDirs = defaultSkipDirs,
+    this.skipFilesStartingWith = const [],
+  });
+
+  /// Directory names never entered below the root.
+  final Set<String> skipDirs;
+
+  /// First-line prefixes that mark a file to leave untouched.
+  final List<String> skipFilesStartingWith;
+
+  /// The configuration for a run under [root]: from the [configFileName] in
+  /// [root] or its nearest ancestor, or the defaults when there is none.
+  ///
+  /// Throws a [FormatException] when the file is not valid configuration.
+  static WrapConfig load(Directory root) {
+    final file = _findConfigFile(root.absolute);
+    if (file == null) return const WrapConfig();
+
+    final yaml = loadYaml(file.readAsStringSync(), sourceUrl: file.uri);
+    if (yaml != null && yaml is! YamlMap) {
+      throw FormatException('${file.path} must be a map of settings.');
+    }
+    return WrapConfig(
+      skipDirs: {
+        ...defaultSkipDirs,
+        ..._stringList(yaml, 'exclude_dirs', file),
+      },
+      skipFilesStartingWith: _stringList(
+        yaml,
+        'skip_files_starting_with',
+        file,
+      ),
+    );
+  }
+
+  static File? _findConfigFile(Directory dir) {
+    while (true) {
+      final file = File('${dir.path}${Platform.pathSeparator}$configFileName');
+      if (file.existsSync()) return file;
+      final parent = dir.parent;
+      if (parent.path == dir.path) return null;
+      dir = parent;
+    }
+  }
+
+  static List<String> _stringList(Object? yaml, String key, File file) {
+    final value = yaml is YamlMap ? yaml[key] : null;
+    if (value == null) return const [];
+    if (value is YamlList && value.every((v) => v is String)) {
+      return value.cast<String>().toList();
+    }
+    throw FormatException('$key in ${file.path} must be a list of strings.');
+  }
+}
 
 //----------------------------
 // PUBLIC METHODS
@@ -32,17 +110,18 @@ void entrypoint(List<String> args) {
     exit(1);
   }
 
+  final WrapConfig config;
+  try {
+    config = WrapConfig.load(rootDir);
+  } on FormatException catch (e) {
+    stderr.writeln(e.message);
+    exit(1);
+  }
+
   var processedFiles = 0;
   var changedFiles = 0;
-  for (final entity in rootDir.listSync(recursive: true, followLinks: false)) {
-    if (entity is! File) continue;
-    if (!entity.path.endsWith('.dart')) continue;
-
-    // Skip some common generated / tooling dirs
-    final parts = entity.uri.pathSegments;
-    if (parts.any(skipDirs.contains)) continue;
-
-    if (_processFile(entity, maxWidth)) {
+  for (final file in _dartFiles(rootDir, config.skipDirs)) {
+    if (_processFile(file, maxWidth, config.skipFilesStartingWith)) {
       changedFiles++;
     }
     processedFiles++;
@@ -56,9 +135,28 @@ void entrypoint(List<String> args) {
 //----------------------------
 // PRIVATE METHODS
 
-/// Returns true if the file was changed, false if not.
-bool _processFile(File file, int maxWidth) {
+/// The Dart files under [dir], never entering a directory named in
+/// [skipDirs]. Only names below [dir] count, so a root that itself sits inside
+/// such a directory is still walked.
+Iterable<File> _dartFiles(Directory dir, Set<String> skipDirs) sync* {
+  for (final entity in dir.listSync(followLinks: false)) {
+    final name = entity.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+    if (entity is Directory) {
+      if (skipDirs.contains(name)) continue;
+      yield* _dartFiles(entity, skipDirs);
+    } else if (entity is File && name.endsWith('.dart')) {
+      yield entity;
+    }
+  }
+}
+
+/// Returns true if the file was changed, false if not. A file whose first line
+/// starts with one of [skipPrefixes] is never changed.
+bool _processFile(File file, int maxWidth, List<String> skipPrefixes) {
   final original = file.readAsLinesSync();
+  if (original.isNotEmpty && skipPrefixes.any(original.first.startsWith)) {
+    return false;
+  }
   final result = <String>[];
 
   var i = 0;
