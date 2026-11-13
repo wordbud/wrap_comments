@@ -21,8 +21,9 @@ const configFileName = 'wrap_comments.yaml';
 /// What a run leaves alone, from [configFileName]:
 ///
 /// ```yaml
-/// # Directory names never entered below the root, besides .git, .dart_tool
-/// # and build.
+/// # Directory names never entered, besides .git, .dart_tool and build. Each
+/// # applies to every directory below the one holding this file, so a run
+/// # whose root is, or sits inside, such a directory changes nothing.
 /// exclude_dirs:
 ///   - .cache
 /// # A file whose first line starts with any of these is left untouched.
@@ -31,9 +32,19 @@ const configFileName = 'wrap_comments.yaml';
 /// ```
 class WrapConfig {
   const WrapConfig({
+    this.file,
+    this.excludeDirs = const {},
     this.skipDirs = defaultSkipDirs,
     this.skipFilesStartingWith = const [],
   });
+
+  /// The [configFileName] this configuration was read from, or null when
+  /// there is none.
+  final File? file;
+
+  /// Directory names that [file] excludes, which apply to every directory
+  /// below the one holding [file].
+  final Set<String> excludeDirs;
 
   /// Directory names never entered below the root.
   final Set<String> skipDirs;
@@ -43,21 +54,23 @@ class WrapConfig {
 
   /// The configuration for a run under [root]: from the [configFileName] in
   /// [root] or its nearest ancestor, or the defaults when there is none.
+  /// [root] is a path as [Directory.resolveSymbolicLinksSync] gives it, with
+  /// no symlink, `.` or `..` in it, so its ancestors are the real ones.
   ///
   /// Throws a [FormatException] when the file is not valid configuration.
   static WrapConfig load(Directory root) {
-    final file = _findConfigFile(root.absolute);
+    final file = _findConfigFile(_directoryUri(root));
     if (file == null) return const WrapConfig();
 
     final yaml = loadYaml(file.readAsStringSync(), sourceUrl: file.uri);
     if (yaml != null && yaml is! YamlMap) {
       throw FormatException('${file.path} must be a map of settings.');
     }
+    final excludeDirs = _stringList(yaml, 'exclude_dirs', file).toSet();
     return WrapConfig(
-      skipDirs: {
-        ...defaultSkipDirs,
-        ..._stringList(yaml, 'exclude_dirs', file),
-      },
+      file: file,
+      excludeDirs: excludeDirs,
+      skipDirs: {...defaultSkipDirs, ...excludeDirs},
       skipFilesStartingWith: _stringList(
         yaml,
         'skip_files_starting_with',
@@ -66,15 +79,35 @@ class WrapConfig {
     );
   }
 
-  static File? _findConfigFile(Directory dir) {
+  /// Whether [dir] is, or sits inside, a directory named in [excludeDirs],
+  /// counting only the directories below the one holding [file]. [dir] is a
+  /// path as [Directory.resolveSymbolicLinksSync] gives it.
+  bool excludes(Directory dir) {
+    final configFile = file;
+    if (configFile == null) return false;
+    final base = _segments(_directoryUri(configFile.parent));
+    final segments = _segments(_directoryUri(dir));
+    if (segments.length < base.length) return false;
+    for (var i = 0; i < base.length; i++) {
+      if (segments[i] != base[i]) return false;
+    }
+    return segments.skip(base.length).any(excludeDirs.contains);
+  }
+
+  static File? _findConfigFile(Uri dir) {
     while (true) {
-      final file = File('${dir.path}${Platform.pathSeparator}$configFileName');
+      final file = File.fromUri(dir.resolve(configFileName));
       if (file.existsSync()) return file;
-      final parent = dir.parent;
-      if (parent.path == dir.path) return null;
+      final parent = dir.resolve('..');
+      if (parent == dir) return null;
       dir = parent;
     }
   }
+
+  static Uri _directoryUri(Directory dir) => dir.absolute.uri;
+
+  static List<String> _segments(Uri dir) =>
+      dir.pathSegments.where((s) => s.isNotEmpty).toList();
 
   static List<String> _stringList(Object? yaml, String key, File file) {
     final value = yaml is YamlMap ? yaml[key] : null;
@@ -109,18 +142,26 @@ void entrypoint(List<String> args) {
     stderr.writeln('Directory "$root" does not exist.');
     exit(1);
   }
+  // The directory the system reaches through `root`, so the configuration and
+  // the exclusions follow symlinks and `..` the way the system does.
+  final realRoot = Directory(rootDir.resolveSymbolicLinksSync());
 
   final WrapConfig config;
   try {
-    config = WrapConfig.load(rootDir);
+    config = WrapConfig.load(realRoot);
   } on FormatException catch (e) {
     stderr.writeln(e.message);
     exit(1);
   }
 
+  if (config.excludes(realRoot)) {
+    stdout.writeln('Skipped: ${config.file!.path} excludes "$root".');
+    return;
+  }
+
   var processedFiles = 0;
   var changedFiles = 0;
-  for (final file in _dartFiles(rootDir, config.skipDirs)) {
+  for (final file in _dartFiles(realRoot, config.skipDirs)) {
     if (_processFile(file, maxWidth, config.skipFilesStartingWith)) {
       changedFiles++;
     }
@@ -136,8 +177,8 @@ void entrypoint(List<String> args) {
 // PRIVATE METHODS
 
 /// The Dart files under [dir], never entering a directory named in
-/// [skipDirs]. Only names below [dir] count, so a root that itself sits inside
-/// such a directory is still walked.
+/// [skipDirs]. Only names below [dir] count; whether a run walks a root inside
+/// an excluded directory at all is [WrapConfig.excludes]'s call.
 Iterable<File> _dartFiles(Directory dir, Set<String> skipDirs) sync* {
   for (final entity in dir.listSync(followLinks: false)) {
     final name = entity.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
