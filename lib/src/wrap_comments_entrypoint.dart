@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 //----------------------------
@@ -59,7 +60,7 @@ class WrapConfig {
   ///
   /// Throws a [FormatException] when the file is not valid configuration.
   static WrapConfig load(Directory root) {
-    final file = _findConfigFile(_directoryUri(root));
+    final file = _findConfigFile(root);
     if (file == null) return const WrapConfig();
 
     final yaml = loadYaml(file.readAsStringSync(), sourceUrl: file.uri);
@@ -94,14 +95,30 @@ class WrapConfig {
     return segments.skip(base.length).any(excludeDirs.contains);
   }
 
-  static File? _findConfigFile(Uri dir) {
+  /// The [configFileName] paths a run under [root] looks at, nearest first:
+  /// one in [root] and one in each of its ancestors, ending at the filesystem
+  /// root, which on Windows is the drive or UNC share root. [context] gives
+  /// the path style, the running platform's by default.
+  static Iterable<String> configCandidates(
+    String root, {
+    p.Context? context,
+  }) sync* {
+    final style = context ?? p.context;
+    var dir = style.normalize(style.absolute(root));
     while (true) {
-      final file = File.fromUri(dir.resolve(configFileName));
-      if (file.existsSync()) return file;
-      final parent = dir.resolve('..');
-      if (parent == dir) return null;
+      yield style.join(dir, configFileName);
+      final parent = style.dirname(dir);
+      if (parent == dir) return;
       dir = parent;
     }
+  }
+
+  static File? _findConfigFile(Directory root) {
+    for (final path in configCandidates(root.absolute.path)) {
+      final file = File(path);
+      if (file.existsSync()) return file;
+    }
+    return null;
   }
 
   static Uri _directoryUri(Directory dir) => dir.absolute.uri;

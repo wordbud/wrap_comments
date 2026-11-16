@@ -178,6 +178,34 @@ void main() {
     });
   });
 
+  group('$configFileName is looked for up to', () {
+    test('a Windows drive root and no further', () {
+      expect(WrapConfig.configCandidates('D:\\proj\\lib', context: p.windows), [
+        'D:\\proj\\lib\\$configFileName',
+        'D:\\proj\\$configFileName',
+        'D:\\$configFileName',
+      ]);
+    });
+
+    test('a UNC share root and no further', () {
+      expect(
+        WrapConfig.configCandidates('\\\\srv\\share\\proj', context: p.windows),
+        [
+          '\\\\srv\\share\\proj\\$configFileName',
+          '\\\\srv\\share\\$configFileName',
+        ],
+      );
+    });
+
+    test('the POSIX root', () {
+      expect(WrapConfig.configCandidates('/home/proj', context: p.posix), [
+        '/home/proj/$configFileName',
+        '/home/$configFileName',
+        '/$configFileName',
+      ]);
+    });
+  });
+
   test('walks a root that sits inside a skipped directory name', () {
     final file = write('build/pkg/lib/a.dart', '$_longComment\n');
     entrypoint([p.join(tmp.path, 'build', 'pkg')]);
