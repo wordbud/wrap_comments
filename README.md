@@ -50,7 +50,8 @@ wrap_comments lib/ --max-width=100
 - Processes all `.dart` files recursively under the specified directory
 - Wraps full-line comments: line comments (`//`, `///`) and block comments (`/*`, `/**`); a comment after code on the same line is left as is
 - Preserves indentation and comment markers
-- Never enters these directories below the root: `.git`, `.dart_tool`, `build`, plus any listed in `wrap_comments.yaml`
+- Never enters `.git`, `.dart_tool` or `build` below the root
+- Never enters a directory listed in `wrap_comments.yaml` anywhere below the directory holding that file, so a run whose root is, or sits inside, such a directory changes nothing
 - Leaves files untouched whose first line starts with a prefix listed in `wrap_comments.yaml`
 - Only modifies files that have comments exceeding the max width
 - Leaves line comments within the width unchanged; a block comment with any over-long line is reflowed whole
@@ -62,7 +63,9 @@ that, the nearest ancestor directory that has one, adds to what a run leaves
 alone:
 
 ```yaml
-# Directory names never entered, besides .git, .dart_tool and build.
+# Directory names never entered, besides .git, .dart_tool and build. Each
+# applies to every directory below the one holding this file, so a run whose
+# root is, or sits inside, such a directory changes nothing.
 exclude_dirs:
   - .cache
 
@@ -76,8 +79,8 @@ skip_files_starting_with:
 
 The tool prints:
 - The directory being processed and max width setting
-- The number of Dart files processed
-- The number of files that were changed
+- The number of Dart files processed and the number that were changed, or,
+  when `wrap_comments.yaml` excludes the root, which `wrap_comments.yaml` that is
 
 Example output:
 
