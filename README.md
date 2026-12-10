@@ -2,6 +2,8 @@
 
 A command-line tool to wrap Dart comments to a specified maximum width.
 
+On pub.dev: [pub.dev/packages/wrap_comments](https://pub.dev/packages/wrap_comments)
+
 ## Installation
 
 ```bash
