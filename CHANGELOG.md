@@ -1,3 +1,8 @@
+## 0.1.7
+
+- Adds an example for pub.dev (`example/README.md`): installing the tool, running it with the default and a custom `--max-width`, a comment before and after wrapping, and a `wrap_comments.yaml` that leaves directories and files alone.
+- Links the package's pub.dev page near the top of the README.
+
 ## 0.1.6
 
 - Names its GitHub repository in `pubspec.yaml`, so pub.dev links to the source.
