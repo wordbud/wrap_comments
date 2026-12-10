@@ -1,0 +1,89 @@
+# Tags each new pubspec version that lands on main and starts the publish
+# workflow on that tag.
+#
+# A tag pushed with GITHUB_TOKEN starts no other workflow, so this workflow
+# dispatches publish.yml on the new tag itself. pub.dev accepts that run as
+# long as "Enable publishing from workflow_dispatch events" is ticked on the
+# package's admin page.
+#
+# A version that already has its tag, or is already on pub.dev, is skipped
+# without error. To retry a publish that failed after its tag was pushed, run
+# the "Publish to pub.dev" workflow from the Actions tab on that tag.
+name: Tag release
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: tag-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write # Create the version tag.
+  actions: write # Dispatch publish.yml.
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read package name and version
+        id: pubspec
+        run: |
+          name=$(awk '/^name:/ {print $2}' pubspec.yaml | tr -d "\"'")
+          version=$(awk '/^version:/ {print $2}' pubspec.yaml | tr -d "\"'")
+          if [[ -z "$name" || -z "$version" ]]; then
+            echo "::error::Could not read name and version from pubspec.yaml" >&2
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether this version is new
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.pubspec.outputs.name }}
+          VERSION: ${{ steps.pubspec.outputs.version }}
+          TAG: ${{ steps.pubspec.outputs.tag }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            echo "Tag $TAG already exists; nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          status=$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://pub.dev/api/packages/$NAME/versions/$VERSION")
+          case "$status" in
+            200)
+              echo "$NAME $VERSION is already on pub.dev; nothing to release."
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              ;;
+            404)
+              echo "release=true" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::pub.dev answered HTTP $status for $NAME $VERSION" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Push tag
+        if: steps.check.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pubspec.outputs.tag }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+
+      - name: Dispatch publish workflow
+        if: steps.check.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pubspec.outputs.tag }}
+        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
