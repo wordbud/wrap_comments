@@ -6,18 +6,17 @@
 # long as "Enable publishing from workflow_dispatch events" is ticked on the
 # package's admin page.
 #
-# A version that already has its tag, or is already on pub.dev, is skipped
-# without error. To retry a publish that failed after its tag was pushed, run
-# the "Publish to pub.dev" workflow from the Actions tab on that tag.
+# pub.dev decides what is new: a version already published is skipped without
+# error. A version that is not published yet gets its tag (when missing) and a
+# publish run on every push to main, so a rerun of this workflow, or the next
+# push, recovers from a dispatch or publish that failed. Each push runs on its
+# own, with no shared concurrency group, so a run waiting behind another is
+# never dropped; publish.yml serialises the publish runs for each tag.
 name: Tag release
 
 on:
   push:
     branches: [main]
-
-concurrency:
-  group: tag-release
-  cancel-in-progress: false
 
 permissions:
   contents: write # Create the version tag.
@@ -43,19 +42,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
-      - name: Decide whether this version is new
+      - name: Decide whether this version is unpublished
         id: check
         env:
-          GH_TOKEN: ${{ github.token }}
           NAME: ${{ steps.pubspec.outputs.name }}
           VERSION: ${{ steps.pubspec.outputs.version }}
-          TAG: ${{ steps.pubspec.outputs.tag }}
         run: |
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
-            echo "Tag $TAG already exists; nothing to release."
-            echo "release=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           status=$(curl -s -o /dev/null -w '%{http_code}' \
             "https://pub.dev/api/packages/$NAME/versions/$VERSION")
           case "$status" in
@@ -72,18 +64,40 @@ jobs:
               ;;
           esac
 
-      - name: Push tag
+      - name: Create tag if missing
         if: steps.check.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.pubspec.outputs.tag }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          tag_exists() {
+            gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null
+          }
+          if tag_exists; then
+            echo "Tag $TAG already exists."
+            exit 0
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent; then
+            # Another run may have created it in the meantime.
+            tag_exists || exit 1
+            echo "Tag $TAG was created by another run."
+          fi
 
       - name: Dispatch publish workflow
         if: steps.check.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.pubspec.outputs.tag }}
-        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+        run: |
+          # A newly created tag can take a moment to become visible to the
+          # dispatch API, so failed dispatches are retried.
+          for attempt in 1 2 3 4 5; do
+            if gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"; then
+              exit 0
+            fi
+            echo "Dispatch attempt $attempt failed; retrying."
+            sleep $((attempt * 5))
+          done
+          echo "::error::Could not dispatch publish.yml on $TAG" >&2
+          exit 1
