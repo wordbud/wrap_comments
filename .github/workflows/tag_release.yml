@@ -106,6 +106,10 @@ jobs:
           case "$status" in
             identical) echo "$TAG already points at $GITHUB_SHA." ;;
             behind) echo "$TAG already points at a newer commit." ;;
+            ahead)
+              echo "::error::Could not move $TAG forward to $GITHUB_SHA" >&2
+              exit 1
+              ;;
             *)
               echo "::error::$TAG points at a commit that is not an ancestor of $GITHUB_SHA ($status)" >&2
               exit 1
