@@ -1,7 +1,7 @@
 name: wrap_comments
 description: Command-line tool to wrap Dart comments to a max width.
 repository: https://github.com/wordbud/wrap_comments
-version: 0.1.5
+version: 0.1.6
 environment:
   sdk: '>=3.7.0 <4.0.0'
 

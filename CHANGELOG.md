@@ -1,3 +1,7 @@
+## 0.1.6
+
+- Names its GitHub repository in `pubspec.yaml`, so pub.dev links to the source.
+
 ## 0.1.5
 
 - Applies each `exclude_dirs` entry to every directory below the one holding `wrap_comments.yaml`, so a run whose root is, or sits inside, an excluded directory changes nothing and prints `Skipped: <wrap_comments.yaml> excludes "<root>"`.
