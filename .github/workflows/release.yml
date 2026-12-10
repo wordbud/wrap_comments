@@ -1,0 +1,28 @@
+name: Release to pub.dev
+
+# On each push to main, releases the package when its pubspec version is new:
+# neither tagged v<version> nor on pub.dev.
+# .github/scripts/release.sh says what a release does.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # push the release tag
+  actions: write # start the publish workflow on that tag
+
+concurrency:
+  group: release-to-pub-dev
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Release wrap_comments
+        run: bash .github/scripts/release.sh
